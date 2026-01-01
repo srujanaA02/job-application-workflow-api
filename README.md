@@ -1,340 +1,208 @@
-# Job Application Tracking System (ATS) API
+# Job Application Workflow Management API
 
-A robust backend system for managing job applications with complex workflows, role-based access control, and asynchronous email notifications.
+A backend REST API for managing job applications through a controlled hiring workflow.
+This system is designed with strict state management, role-based access control, and
+asynchronous background processing to reflect real-world Applicant Tracking Systems (ATS).
 
-## Features
+---
 
-- **State Machine Workflow**: Enforces valid application stage transitions (Applied → Screening → Interview → Offer → Hired)
-- **Role-Based Access Control**: Candidates, Recruiters, and Hiring Managers with appropriate permissions
-- **Asynchronous Email Notifications**: Non-blocking email system using BullMQ and SendGrid
-- **Audit Trail**: Complete history of application stage changes
-- **RESTful API**: Well-structured endpoints for all system operations
+## Overview
+
+This project implements a Job Application Tracking System that goes beyond basic CRUD
+operations by enforcing workflow rules, maintaining an audit trail, and offloading
+non-critical tasks to background workers.
+
+Key highlights:
+- Controlled application stage transitions using a state machine
+- Secure role-based authorization (RBAC)
+- Background email notifications using a message queue
+- Strong data integrity guarantees using database transactions
+
+---
+
+## Key Features
+
+- **Application Workflow Enforcement**  
+  Applications move through a predefined hiring pipeline:  
+  Applied → Screening → Interview → Offer → Hired  
+  Applications can be rejected from any stage.
+
+- **Role-Based Access Control (RBAC)**  
+  Different permissions for Candidates, Recruiters, and Hiring Managers.
+
+- **Transactional Data Integrity**  
+  Application stage updates and audit log creation are handled atomically using
+  database transactions.
+
+- **Asynchronous Email Processing**  
+  Email notifications are queued and processed by background workers to keep API
+  responses fast.
+
+- **Audit Logging**  
+  Every application stage change is recorded for traceability.
+
+- **RESTful API Design**  
+  Clean and well-structured endpoints following best practices.
+
+---
 
 ## Technology Stack
 
-- **Backend**: Node.js with Express.js
-- **Database**: PostgreSQL with Sequelize ORM
-- **Authentication**: JWT (JSON Web Tokens)
-- **Background Jobs**: BullMQ with Redis
-- **Email Service**: SendGrid
-- **Testing**: Jest, Supertest
+- Runtime: Node.js
+- Framework: Express.js
+- Database: PostgreSQL
+- ORM: Sequelize
+- Authentication: JWT
+- Background Jobs: BullMQ with Redis
+- Email Service: SendGrid
+- Testing: Jest, Supertest
 
-## System Architecture
+---
 
-The Job ATS API follows a layered architecture with clear separation of concerns:
+## Architecture Overview
 
-### Main API Components
-- **Models**: Sequelize models for data persistence (User, Job, Application, etc.)
-- **Controllers**: Handle HTTP requests and responses
-- **Routes**: Define API endpoints and apply middleware
-- **Middleware**: Authentication, authorization, and request validation
-- **Services**: Business logic including state transitions and email notifications
+The system follows a layered architecture to ensure separation of concerns.
 
-### Background Processing Architecture
-The system uses BullMQ with Redis for asynchronous task processing:
-1. Main API queues email notification jobs when specific events occur
-2. Background worker continuously polls Redis for new jobs
-3. Worker processes jobs independently, sending emails via SendGrid
-4. This decoupling ensures API responsiveness regardless of email delivery speed
+### Core Layers
+- Models – Database schema and relationships
+- Services – Business logic (workflow validation, transactions, notifications)
+- Controllers – Request handling and response formatting
+- Routes – API endpoint definitions
+- Middleware – Authentication and authorization
 
-This architecture provides:
-- Improved user experience through non-blocking operations
-- Better fault tolerance (email failures don't affect API)
-- Scalability (multiple workers can be added)
+### Background Processing
+- Email-related tasks are published to a Redis-backed queue
+- A separate worker process consumes and executes these jobs
+- Email failures never block API responses
 
-### Architecture Diagram
-```mermaid
-graph TD
-    A[Client Applications] --> B[API Gateway/Load Balancer]
-    B --> C[Main API Server]
-    C --> D[(PostgreSQL Database)]
-    C --> E[Redis Server]
-    E --> F[Background Worker]
-    F --> G[SendGrid Email Service]
-    C --> H[JWT Authentication]
-    
-    subgraph "Main API Components"
-        C --> I[Routes]
-        C --> J[Controllers]
-        C --> K[Services]
-        C --> L[Models]
-        C --> M[Middleware]
-    end
-    
-    subgraph "Background Processing"
-        C -- "Queue Email Jobs" --> E
-        F -- "Process Jobs" --> E
-        F -- "Send Emails" --> G
-    end
-```
+---
 
 ## Project Structure
 
-```
 src/
-├── config/          # Database configuration
-├── controllers/     # Request handlers
-├── jobs/            # Background job processing
-├── middleware/      # Authentication and authorization
-├── models/          # Database models
-├── routes/          # API route definitions
+├── config/          # Environment & database configuration
+├── controllers/     # API request handlers
+├── jobs/            # Background job processors
+├── middleware/      # Auth & RBAC middleware
+├── models/          # Sequelize models
+├── routes/          # API routes
 ├── services/        # Business logic
-└── demo/            # Demonstration scripts
-```
+└── demo/            # Workflow demo scripts
 
-## Core Models
+---
 
-1. **User**: Candidates, Recruiters, and Hiring Managers
-2. **Company**: Organizations that post jobs
-3. **Job**: Job postings with status (open/closed)
-4. **Application**: Candidate applications with state machine
-5. **ApplicationHistory**: Audit trail of stage changes
+## Core Domain Models
 
-## Database Schema (ERD)
+- User – Candidates, recruiters, and hiring managers
+- Company – Organizations that post jobs
+- Job – Job postings
+- Application – Candidate applications with workflow stage
+- ApplicationHistory – Immutable audit log
 
-```
-User (id, email, password, role, companyId)
-     1 │                     │
-       │                     │
-     ╭─┴─────────────────────╯
-     ↓
-Company (id, name, description)
-     1 │
-       │
-     ╭─╯
-     ↓
-  Job (id, title, description, status, companyId)
-     1 │
-       │
-     ╭─╯
-     ↓
-Application (id, stage, jobId, candidateId)
-     1 │
-       │
-     ╭─╯
-     ↓
-ApplicationHistory (id, previousStage, newStage, applicationId, changedById, createdAt)
-```
+---
 
-## Workflow States
+## Workflow Rules
 
-The application follows a predefined workflow with the following valid transitions:
+Applied → Screening → Interview → Offer → Hired  
+Rejected is allowed from any stage.  
+Skipping stages is not permitted.
 
-### Workflow Diagram
-```mermaid
-graph LR
-    A[Applied] --> B[Screening]
-    B --> C[Interview]
-    C --> D[Offer]
-    D --> E[Hired]
-    
-    A --> F[Rejected]
-    B --> F
-    C --> F
-    D --> F
-    E --> F
-    
-    style F fill:#f9f,stroke:#333,stroke-width:2px
-```
+---
 
-```
-Applied → Screening → Interview → Offer → Hired
-   │         │          │         │        │
-   └─────────┴──────────┴─────────┴────────┘→ Rejected (from any stage)
-```
+## Data Integrity & Transactions
+
+All application stage changes are executed inside database transactions.
+
+This ensures that:
+- Application stage updates
+- ApplicationHistory audit entries
+
+are either both committed or both rolled back, preventing inconsistent data.
+
+---
 
 ## API Endpoints
 
 ### Authentication
-- `POST /api/auth/register` - User registration
-- `POST /api/auth/login` - User login
-
-### Health Check
-- `GET /api/health` - System health status
+- POST /api/auth/register
+- POST /api/auth/login
 
 ### Jobs
-- `GET /api/jobs` - Get all jobs
-- `GET /api/jobs/:id` - Get a specific job
-- `POST /api/jobs` - Create a new job (Recruiters only)
-- `PUT /api/jobs/:id` - Update a job (Recruiters only)
-- `DELETE /api/jobs/:id` - Delete a job (Recruiters only)
+- GET /api/jobs
+- GET /api/jobs/:id
+- POST /api/jobs (Recruiters only)
+- PUT /api/jobs/:id (Recruiters only)
+- DELETE /api/jobs/:id (Recruiters only)
 
 ### Applications
-- `POST /api/applications` - Submit a new application (Candidates only)
-- `GET /api/applications/:id` - Get application details
-- `PUT /api/applications/:id/stage` - Update application stage (Recruiters only)
-- `GET /api/applications` - Get applications with filtering
+- POST /api/applications (Candidates only)
+- GET /api/applications/:id
+- PUT /api/applications/:id/stage (Recruiters only)
+- GET /api/applications
 
-## Role-Based Access Control
+---
 
-| Role | Permissions |
-|------|-------------|
-| **Candidate** | Apply for jobs, view own applications |
-| **Recruiter** | Manage jobs for their company, view/manage all applications |
-| **Hiring Manager** | View applications for assigned jobs |
+## Role Permissions
+
+Candidate: Apply and view own applications  
+Recruiter: Manage jobs and application stages  
+Hiring Manager: View company applications  
+
+---
 
 ## Setup Instructions
 
 ### Prerequisites
-- Node.js 12+
-- PostgreSQL database server
-- Redis server
+- Node.js (v12+)
+- PostgreSQL
+- Redis
 - SendGrid account
 
-### Installation Steps
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/job-ats-api.git
-   cd job-ats-api
-   ```
+---
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+### Installation
 
-3. Set up PostgreSQL database:
-   - Install PostgreSQL if not already installed
-   - Create a new database for the application
-   - Note the database name, username, and password
+git clone https://github.com/your-username/job-application-workflow-api.git  
+cd job-application-workflow-api  
+npm install  
 
-4. Set up Redis server:
-   - Install Redis if not already installed
-   - Ensure Redis is running on the default port (6379) or update the connection URL
+---
 
-5. Configure SendGrid:
-   - Create a SendGrid account if you don't have one
-   - Generate an API key with full access to the mail send endpoint
+### Environment Variables
 
-6. Create and configure environment variables:
-   - Copy the `.env.example` file to `.env`:
-     ```bash
-     cp .env.example .env
-     ```
-   - Update the `.env` file with your actual configuration values:
-     ```env
-     # Database Configuration
-     DB_NAME=your_actual_database_name
-     DB_USER=your_actual_database_user
-     DB_PASSWORD=your_actual_database_password
-     DB_HOST=localhost
-     DB_PORT=5432
+Create a .env file:
 
-     # JWT Configuration
-     JWT_SECRET=your_strong_jwt_secret_key
+DB_NAME=your_database_name  
+DB_USER=your_database_user  
+DB_PASSWORD=your_database_password  
+DB_HOST=localhost  
+DB_PORT=5432  
 
-     # Redis Configuration for BullMQ
-     REDIS_URL=redis://localhost:6379
+JWT_SECRET=your_jwt_secret  
 
-     # SendGrid API Key for Email Notifications
-     SENDGRID_API_KEY=your_actual_sendgrid_api_key
+REDIS_URL=redis://localhost:6379  
+SENDGRID_API_KEY=your_sendgrid_api_key  
 
-     # Server Configuration
-     PORT=3000
-     ```
+PORT=3000  
 
-7. Run database migrations:
-   ```bash
-   npm run dev
-   ```
-   This will automatically sync the database schema based on your models.
+---
 
-### Starting the Application
+### Running the Application
 
-1. Start the main API server:
-   ```bash
-   npm start
-   ```
-   Or for development with auto-reload:
-   ```bash
-   npm run dev
-   ```
+Start API server:
+npm start  
 
-2. Start the background worker (in a separate terminal):
-   ```bash
-   npm run worker
-   ```
+Start background worker (separate terminal):
+npm run worker  
 
-Both the main API server and the background worker must be running for the application to function properly.
-
-### Docker Deployment (Recommended)
-
-For easier deployment and testing, you can use Docker:
-
-1. Build and start all services:
-   ```bash
-   docker-compose up --build
-   ```
-
-2. The services will be available at:
-   - API: http://localhost:3000
-   - PostgreSQL: localhost:5432
-   - Redis: localhost:6379
-
-3. To stop all services:
-   ```bash
-   docker-compose down
-   ```
-
-## Environment Variables
-
-Create a `.env` file with the following variables:
-
-```env
-# Database Configuration
-DB_NAME=your_database_name
-DB_USER=your_database_user
-DB_PASSWORD=your_database_password
-DB_HOST=localhost
-DB_PORT=5432
-
-# JWT Configuration
-JWT_SECRET=your_jwt_secret
-
-# Redis Configuration for BullMQ
-REDIS_URL=redis://localhost:6379
-
-# SendGrid API Key for Email Notifications
-SENDGRID_API_KEY=your_sendgrid_api_key
-
-# Server Configuration
-PORT=3000
-```
-
-## Running the Application
-
-- Start the server: `npm start` or `npm run dev`
-- Start the worker: `npm run worker`
-- Run unit tests: `npm test`
-- Run integration tests: `npm run test:integration`
-- Validate requirements: `npm run validate`
+---
 
 ## Testing
 
-### Running Unit Tests
-```bash
-npm test
-```
+npm test  
+npm run test:integration  
 
-### Running Integration Tests
-```bash
-npm run test:integration
-```
-
-### State Machine Demo
-Run the state machine validation demo:
-```bash
-node src/demo/workflowDemo.js
-```
-
-### Requirements Validation
-Run the comprehensive requirements validation script:
-```bash
-npm run validate
-```
-
-### Manual API Testing
-Use the included Postman collection (`Job-ATS-API.postman_collection.json`) for easy API endpoint testing. Import this file into Postman to get a complete set of pre-configured requests for all API endpoints.
+---
 
 ## License
 
